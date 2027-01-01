@@ -41,7 +41,7 @@ Installer variables:
 | `ROLE` | existing value, else empty | Line under the title |
 | `LOGO` | existing value, else empty | ANSI logo file |
 | `LOGO_COLS` | existing value, else `0` | Logo width in columns. Required with `LOGO` |
-| `BACKUP_DIR` | `/var/backups/motd-banner` | Where the pre-change backup goes |
+| `BACKUP_DIR` | `/var/backups/motd-banner` | Where the pre-change backup goes. An existing directory must have mode `700` |
 
 ```bash
 sudo LOGO=/path/to/logo.ans LOGO_COLS=24 bash install.sh
@@ -87,6 +87,8 @@ sudo ls -lt /var/backups/motd-banner
 sudo tar -xzpf /var/backups/motd-banner/<archive> -C /
 ```
 
+If you set a custom `BACKUP_DIR`, use that path instead.
+
 The newest archive undoes the last run. The oldest one holds the state before the first install.
 
 Extracting does not delete files that the install added. If they are not listed in the oldest archive
@@ -109,4 +111,4 @@ See [SECURITY.md](SECURITY.md).
 
 ## License
 
-GNU GPL v3, see [LICENSE](LICENSE).
+GPL-3.0-only, see [LICENSE](LICENSE).

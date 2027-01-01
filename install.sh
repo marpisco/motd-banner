@@ -26,7 +26,7 @@ trap cleanup EXIT
 [ "$(id -u)" -eq 0 ] || die "Run as root."
 command -v apt-get >/dev/null || die "Only Debian and Ubuntu are supported (apt-get not found)."
 [ -f "$BASHRC" ] || die "$BASHRC not found."
-for cmd in curl tar sha256sum sed awk install grep head tail mktemp readlink timeout hostname; do
+for cmd in curl tar sha256sum sed awk install grep head tail mktemp readlink timeout hostname stat; do
   command -v "$cmd" >/dev/null || die "Required command not found: $cmd"
 done
 for f in "$SRC/motd-banner" "$SRC/starship.toml"; do
@@ -34,13 +34,14 @@ for f in "$SRC/motd-banner" "$SRC/starship.toml"; do
 done
 
 # Value of a variable in the existing host.conf (empty when unset)
-conf_value() (
+# Call it only in $(...): the sourced file and "set +eu" must stay in a subshell
+conf_value() {
   set +eu
-  TENANT=""; ROLE=""; LOGO=""; LOGO_COLS=""
+  local TENANT="" ROLE="" LOGO="" LOGO_COLS=""
   # shellcheck source=/dev/null
   . "$CONF" >/dev/null
   printf '%s' "${!1}"
-)
+}
 
 old_tenant=""; old_role=""; old_logo=""; old_cols=""
 if [ -e "$CONF" ]; then
@@ -92,6 +93,13 @@ if [ "${installed:-}" != "${STARSHIP_VERSION#v}" ]; then
 fi
 # chmod 700 on a shared directory such as /tmp would break the system
 if [ -k "$BACKUP_DIR" ]; then die "BACKUP_DIR must not be a shared directory: $BACKUP_DIR"; fi
+# Nor may an existing directory such as /etc have its mode changed (2700: setgid inherited from the parent)
+if [ -e "$BACKUP_DIR" ]; then
+  case "$(stat -L -c %a "$BACKUP_DIR")" in
+    700 | 2700) ;;
+    *) die "BACKUP_DIR exists and its mode is not 700: $BACKUP_DIR" ;;
+  esac
+fi
 
 # 2. Download Starship first, so a network failure leaves the system unchanged
 work=$(mktemp -d)
@@ -107,9 +115,9 @@ paths=()
 for p in "$BASHRC" /etc/motd /etc/update-motd.d "$CONF_DIR" /etc/starship.toml /usr/local/bin/motd-banner "$STARSHIP_BIN"; do
   if [ -e "$p" ] || [ -L "$p" ]; then paths+=("${p#/}"); fi
 done
-# chmod follows symlinks, so keep the targets of linked motd scripts too
-for f in /etc/update-motd.d/*; do
-  if [ -L "$f" ] && [ -x "$f" ]; then target=$(readlink -f "$f"); paths+=("${target#/}"); fi
+# Edits, truncation and chmod follow symlinks, so keep the targets of linked files too
+for f in "$BASHRC" /etc/motd /etc/update-motd.d/*; do
+  if [ -L "$f" ] && [ -f "$f" ]; then target=$(readlink -f "$f"); paths+=("${target#/}"); fi
 done
 mkdir -p "$BACKUP_DIR"
 chmod 700 "$BACKUP_DIR"

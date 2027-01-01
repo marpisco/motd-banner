@@ -11,8 +11,9 @@ fail() { echo "FAIL: $1" >&2; exit 1; }
 has() { grep -qF -- "$2" <<<"$1" || fail "missing '$2' in: $1"; }
 
 export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq >/dev/null
-apt-get install -y -qq curl ca-certificates tar iproute2 procps >/dev/null
+apt_quiet() { local out; out=$(apt-get "$@" 2>&1) || fail "apt-get $*: $out"; }
+apt_quiet update -qq
+apt_quiet install -y -qq curl ca-certificates tar iproute2 procps
 if command -v python3 >/dev/null; then fail "python3 must not be present"; fi
 
 conf=/etc/motd-banner/host.conf
@@ -29,7 +30,8 @@ checksum() { sha256sum "$rc" "$conf" 2>/dev/null; }
 # Things the installer has to switch off or only report
 printf '#!/bin/sh\necho hello\n' > /etc/update-motd.d/99-test
 chmod 755 /etc/update-motd.d/99-test
-echo 'Static motd' > /etc/motd
+echo 'Static motd' > /etc/motd.real
+ln -sf motd.real /etc/motd
 echo '# eval "$(starship init bash)"' >> /root/.bashrc
 dotfile=$(sha256sum /root/.bashrc)
 rc_meta=$(stat -c '%u:%g:%a' "$rc")
@@ -57,6 +59,7 @@ first=$(ls /tmp/backup/*.tar.gz)
 [ "$(stat -c %a "$first")" = 600 ] || fail "archive mode"
 list=$(tar -tzf "$first")
 has "$list" 'etc/bash.bashrc'
+has "$list" 'etc/motd.real'
 
 # Rerun with no variables keeps values and colour overrides
 echo 'TITLE="1;2;3"' >> "$conf"
@@ -95,9 +98,12 @@ expect_error 'LOGO_COLS must be a positive integer when LOGO is set' LOGO=/tmp/l
 expect_error 'LOGO_COLS must be a positive integer when LOGO is set' LOGO=/tmp/logo.ans LOGO_COLS=-1
 expect_error 'LOGO_COLS must be a positive integer when LOGO is set' LOGO=/tmp/logo.ans LOGO_COLS=abc
 expect_error 'LOGO_COLS must be a non-negative integer' LOGO_COLS=abc
+mkdir -m 755 /tmp/existing
+expect_error 'BACKUP_DIR exists and its mode is not 700: /tmp/existing' BACKUP_DIR=/tmp/existing
+[ "$(stat -c %a /tmp/existing)" = 755 ] || fail "existing directory mode changed"
 
 # Logo, and a changed ROLE with spaces and quotes
-new_role=$'Web "front" and Bob\'s $HOME; box'
+new_role=$'Web "front" and it\'s $HOME; box'
 ROLE="$new_role" LOGO=/tmp/logo.ans LOGO_COLS=8 BACKUP_DIR=/tmp/backup4 bash /src/install.sh >/dev/null
 out=$(/usr/local/bin/motd-banner)
 for s in AAAAAAAA BBBBBBBB CCCCCCCC "$new_role" "$tenant"; do has "$out" "$s"; done

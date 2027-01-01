@@ -21,15 +21,15 @@ PRETTY_NAME=$(. /etc/os-release 2>/dev/null; echo "$PRETTY_NAME")
 case "$ID" in ubuntu) osi=" " ;; debian) osi=" " ;; *) osi=" " ;; esac
 os="${PRETTY_NAME:-Linux}"
 
-ips=$(LC_ALL=C ip -4 -o addr show scope global 2>/dev/null | awk '$2 !~ /^(docker|br-|veth|cni|flannel|tailscale|wt0|lxc|fwpr|fwln|fwbr|tap|kube|vxlan)/ {split($4,x,"/"); print x[1]}' | head -3 | paste -sd' ')
+ips=$(LC_ALL=C ip -4 -o addr show scope global 2>/dev/null | LC_ALL=C awk '$2 !~ /^(docker|br-|veth|cni|flannel|tailscale|wt0|lxc|fwpr|fwln|fwbr|tap|kube|vxlan)/ {split($4,x,"/"); print x[1]}' | head -3 | paste -sd' ')
 vpn=""
-t=$(LC_ALL=C ip -4 -o addr show dev tailscale0 2>/dev/null | awk '{split($4,x,"/"); print x[1]}'); [ -n "$t" ] && vpn="tailnet $t"
-n=$(LC_ALL=C ip -4 -o addr show dev wt0 2>/dev/null | awk '{split($4,x,"/"); print x[1]}'); [ -n "$n" ] && vpn="${vpn:+$vpn  }netbird $n"
+t=$(LC_ALL=C ip -4 -o addr show dev tailscale0 2>/dev/null | LC_ALL=C awk '{split($4,x,"/"); print x[1]}'); [ -n "$t" ] && vpn="tailnet $t"
+n=$(LC_ALL=C ip -4 -o addr show dev wt0 2>/dev/null | LC_ALL=C awk '{split($4,x,"/"); print x[1]}'); [ -n "$n" ] && vpn="${vpn:+$vpn  }netbird $n"
 
 up=$(LC_ALL=C uptime -p 2>/dev/null | sed 's/^up //')
 load=$(cut -d' ' -f1-3 /proc/loadavg); cores=$(nproc)
-mem=$(LC_ALL=C free -m | awk '/^Mem:/ {printf "%.1f / %.1f GiB  (%d%%)", $3/1024, $2/1024, $3*100/$2}')
-disk=$(LC_ALL=C df -hP / | awk 'NR==2 {printf "%s / %s  (%s)", $3, $2, $5}')
+mem=$(LC_ALL=C free -m | LC_ALL=C awk '/^Mem:/ {printf "%.1f / %.1f GiB  (%d%%)", $3/1024, $2/1024, $3*100/$2}')
+disk=$(LC_ALL=C df -hP / | LC_ALL=C awk 'NR==2 {printf "%s / %s  (%s)", $3, $2, $5}')
 
 upd=""
 if command -v apt-get >/dev/null; then
@@ -79,7 +79,7 @@ logo=()
 [ -n "$LOGO" ] && [ -r "$D/$LOGO" ] && mapfile -t logo < "$D/$LOGO"
 logo=("${logo[@]%$'\r'}")  # tolerate CRLF logo files
 pad=$(printf '%*s' "$LOGO_COLS" '')
-n=${#info[@]}; [ ${#logo[@]} -gt $n ] && n=${#logo[@]}
+n=${#info[@]}; [ ${#logo[@]} -gt "$n" ] && n=${#logo[@]}
 # Centre the logo against the info column
 off=$(( (${#info[@]} - ${#logo[@]}) / 2 )); [ $off -lt 0 ] && off=0
 echo

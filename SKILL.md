@@ -41,7 +41,7 @@ sudo BACKUP_DIR=/root/backups bash install.sh
 | `ROLE` | existing value, else empty | Line under the title |
 | `LOGO` | existing value, else empty | ANSI logo file |
 | `LOGO_COLS` | existing value, else `0` | Logo width in columns. Required with `LOGO` |
-| `BACKUP_DIR` | `/var/backups/motd-banner` | Where the pre-change backup goes |
+| `BACKUP_DIR` | `/var/backups/motd-banner` | Where the pre-change backup goes. An existing directory must have mode `700` |
 
 On a re-run, only the variables you set replace the values in `/etc/motd-banner/host.conf`.
 Ask the user for `TENANT` and `ROLE` if they did not give them; do not invent them.
