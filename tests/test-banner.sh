@@ -19,6 +19,7 @@ hasnt() { if grep -qF -- "$2" <<<"$1"; then fail "unexpected '$2' in: $1"; fi; }
 mkdir "$tmp/bin"
 cat > "$tmp/bin/apt-get" <<'EOF'
 #!/bin/sh
+[ -n "${FAKE_APT_LOG:-}" ] && echo called >> "$FAKE_APT_LOG"
 [ -n "${FAKE_APT_FAIL:-}" ] && exit 100
 printf '%s' "${FAKE_APT_OUTPUT:-}"
 EOF
@@ -26,7 +27,8 @@ chmod +x "$tmp/bin/apt-get"
 
 # run <config dir> <cache file>: banner output without colour codes
 run() {
-  PATH="$tmp/bin:$PATH" MOTD_BANNER_DIR="$1" MOTD_BANNER_CACHE="$2" bash "$banner" 2>&1 |
+  PATH="$tmp/bin:$PATH" MOTD_BANNER_DIR="$1" MOTD_BANNER_CACHE="$2" XDG_CACHE_HOME="${XDG:-$tmp/xdg}" \
+    bash "$banner" 2>&1 |
     sed $'s/\e\\[[0-9;]*m//g'
 }
 
@@ -43,6 +45,35 @@ hasnt "$out" $'\r'
 # Rows without a logo line are padded to the same column
 grep -qE '^ {16}[^ ]' <<<"$out" || fail "rows outside the logo are not padded: $out"
 
+# Uneven and coloured logo lines are padded to LOGO_COLS (block characters are one column)
+mkdir "$tmp/uneven"
+printf '%s\n' 'TENANT="Uneven"' 'LOGO="logo.ans"' 'LOGO_COLS=12' > "$tmp/uneven/host.conf"
+printf '%s\n' $'\e[38;2;1;2;3m\xe2\x96\x88\xe2\x96\x88\xe2\x96\x88\xe2\x96\x88' $'\e[1mabcdefghij\e[0m' 'ab' > "$tmp/uneven/logo.ans"
+out=$(run "$tmp/uneven" "$tmp/cache-logo/updates")
+rows=0
+while IFS= read -r line; do
+  [ -n "${line// /}" ] || continue
+  # Two spaces, 12 logo columns, 3 spaces; the info column is empty only on the spacer row
+  gap=$(LC_ALL=C.UTF-8; echo "${line:14:3}")
+  [ "$gap" = '   ' ] || fail "info column misaligned: $line"
+  first=$(LC_ALL=C.UTF-8; echo "${line:17:1}")
+  [ "$first" != ' ' ] || fail "info column shifted right: $line"
+  rows=$((rows + 1))
+done <<<"$out"
+[ "$rows" -ge 10 ] || fail "too few rows: $out"
+for s in $'\xe2\x96\x88\xe2\x96\x88\xe2\x96\x88\xe2\x96\x88' abcdefghij '  ab '; do has "$out" "$s"; done
+raw=$(PATH="$tmp/bin:$PATH" MOTD_BANNER_DIR="$tmp/uneven" MOTD_BANNER_CACHE="$tmp/cache-logo/updates" bash "$banner")
+has "$raw" $'\xe2\x96\x88\e[0m'
+
+# Without a tenant, or with the hostname as tenant, the title shows the hostname once
+host=$(hostname -s)
+mkdir "$tmp/untitled"
+for tenant in '' "$host"; do
+  printf 'TENANT=%q\n' "$tenant" > "$tmp/untitled/host.conf"
+  out=$(run "$tmp/untitled" "$tmp/cache-logo/updates")
+  grep -qxF "  $host" <<<"$out" || fail "title is not just the hostname: $out"
+done
+
 # Host without a logo
 mkdir "$tmp/plain"
 printf '%s\n' 'TENANT="Plain"' > "$tmp/plain/host.conf"
@@ -53,12 +84,12 @@ grep -q '^  Plain' <<<"$out" || fail "no-logo output must not be padded: $out"
 # Colours from host.conf override the defaults
 mkdir "$tmp/colour"
 printf '%s\n' 'TITLE="1;2;3"' > "$tmp/colour/host.conf"
-raw=$(PATH="$tmp/bin:$PATH" MOTD_BANNER_DIR="$tmp/colour" MOTD_BANNER_CACHE="$tmp/cache-plain/updates" bash "$banner")
+raw=$(PATH="$tmp/bin:$PATH" XDG_CACHE_HOME="$tmp/xdg" MOTD_BANNER_DIR="$tmp/colour" MOTD_BANNER_CACHE="$tmp/cache-plain/updates" bash "$banner")
 has "$raw" $'\e[1;38;2;1;2;3m'
 has "$raw" $'\e[38;2;142;202;230m'
 
 # Spaces and quotes survive host.conf
-role=$'Web "front" and Bob\'s $HOME box'
+role=$'Web "front" and it\'s $HOME box'
 mkdir "$tmp/quoted"
 printf 'ROLE=%q\n' "$role" > "$tmp/quoted/host.conf"
 # shellcheck source=/dev/null
@@ -77,11 +108,24 @@ has "$out" 'unknown'
 hasnt "$out" 'up to date'
 [ ! -e "$tmp/cache-failed/updates" ] || fail "failed apt-get wrote a cache"
 
-# Missing cache with an unwritable path (parent is a file, so this also holds for root)
+# System cache not writable (parent is a file, so this also holds for root): per-user cache
 : > "$tmp/not-a-dir"
-out=$(run "$tmp/plain" "$tmp/not-a-dir/updates")
+out=$(XDG="$tmp/xdg-user" FAKE_APT_OUTPUT=$'Inst a (1 Debian:13/stable)\n' run "$tmp/plain" "$tmp/not-a-dir/updates")
+has "$out" '1 pending'
+[ -f "$tmp/xdg-user/motd-banner/updates" ] || fail "per-user cache not written"
+out=$(env -u XDG_CACHE_HOME PATH="$tmp/bin:$PATH" HOME="$tmp/home" MOTD_BANNER_DIR="$tmp/plain" \
+  MOTD_BANNER_CACHE="$tmp/not-a-dir/updates" bash "$banner")
+has "$out" 'up to date'
+[ -f "$tmp/home/.cache/motd-banner/updates" ] || fail "cache under HOME not written"
+
+# No writable cache at all: unknown, and apt-get is not run
+out=$(XDG="$tmp/not-a-dir" FAKE_APT_LOG="$tmp/apt.log" run "$tmp/plain" "$tmp/not-a-dir/updates")
 has "$out" 'unknown'
 hasnt "$out" 'up to date'
+out=$(env -u XDG_CACHE_HOME -u HOME PATH="$tmp/bin:$PATH" FAKE_APT_LOG="$tmp/apt.log" MOTD_BANNER_DIR="$tmp/plain" \
+  MOTD_BANNER_CACHE="$tmp/not-a-dir/updates" bash "$banner" 2>&1)
+has "$out" 'unknown'
+[ ! -e "$tmp/apt.log" ] || fail "apt-get ran without a writable cache"
 
 # Nerd Font glyphs survived editing (UTF-8 bytes of U+F31B Ubuntu and U+F306 Debian)
 grep -qF $'\xef\x8c\x9b' "$banner" || fail "Ubuntu glyph missing"

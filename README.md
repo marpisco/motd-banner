@@ -28,6 +28,10 @@ cd motd-banner
 sudo TENANT="Example" ROLE="Web server" bash install.sh
 ```
 
+You need `git` for the clone, plus `curl`, `tar` and the usual system tools. The banner also needs `ip`
+(`iproute2`) and `free` and `uptime` (`procps`), which minimal images may lack. The installer stops and names
+the first missing command.
+
 Log in again to see it. The icons need a [Nerd Font](https://www.nerdfonts.com/) in your terminal, not on
 the server.
 
@@ -53,22 +57,27 @@ To change colours, add any of these to it as `R;G;B`, for example `TITLE="255;17
 
 The prompt is configured in `/etc/starship.toml`. Re-running the installer replaces that file.
 
+`STARSHIP_CONFIG=/etc/starship.toml` is exported for every user, so it overrides `~/.config/starship.toml`.
+To use your own config, set `STARSHIP_CONFIG` in `~/.bashrc`.
+
 ## How it works
 
 `install.sh`:
 
 1. Checks the system and your values before changing anything.
-2. Backs up the existing files it will touch.
+2. Backs up the existing files it will touch and prints the archive path. Old backups are not pruned.
 3. Installs Starship, `/etc/starship.toml`, `/usr/local/bin/motd-banner` and `/etc/motd-banner/`.
 4. Adds one managed block to `/etc/bash.bashrc`, between `# >>> starship (managed) >>>` and
    `# <<< starship (managed) <<<`.
-5. Disables the other `/etc/update-motd.d` scripts and empties `/etc/motd`.
+5. Disables the regular `/etc/update-motd.d` scripts, removes symlinked ones (their targets are not changed)
+   and empties `/etc/motd`.
 6. Lists startup files that already mention `starship`, without editing them.
 
 It is safe to run again: there is still one managed block, and your `host.conf` values and colours are kept.
 
-The update count is cached for an hour in `/var/cache/motd-banner/updates`. It shows `unknown` when there is
-no cache and it cannot be filled.
+The update count is cached for an hour in `/var/cache/motd-banner/updates`. A user who cannot write there
+gets a cache in `~/.cache/motd-banner/updates` (or under `$XDG_CACHE_HOME`) once the system one is older than
+that. It shows `unknown` when there is no cache and none can be filled.
 
 ## Verify
 
@@ -102,7 +111,8 @@ Restoring `/etc/bash.bashrc` also reverts later edits to it. To keep them, delet
 ```bash
 shellcheck install.sh src/motd-banner tests/*.sh
 bash tests/test-banner.sh
-bash tests/test-install.sh   # needs Docker
+bash tests/test-install.sh             # needs Docker, ubuntu:24.04
+bash tests/test-install.sh debian:12
 ```
 
 ## Security

@@ -33,18 +33,26 @@ disk=$(LC_ALL=C df -hP / | LC_ALL=C awk 'NR==2 {printf "%s / %s  (%s)", $3, $2, 
 
 upd=""
 if command -v apt-get >/dev/null; then
-  # Cached for an hour and refreshed in the background (apt takes up to a few seconds on busy hosts)
-  cache=${MOTD_BANNER_CACHE:-/var/cache/motd-banner/updates}
+  # Cached for an hour and refreshed in the background (apt takes up to a few seconds on busy hosts).
+  # Users who cannot write the system cache get their own; apt-get never runs if its result cannot be saved.
+  stale() { [ ! -e "$1" ] || [ -n "$(find "$1" -mmin +60 2>/dev/null)" ]; }
+  writable() { mkdir -p "${1%/*}" 2>/dev/null && [ -w "${1%/*}" ]; }
   # The cache is only replaced when apt-get succeeds, so an empty file means up to date
   refresh() {
     local out tmp="$cache.$$.tmp"
     out=$(LC_ALL=C timeout 20 apt-get -s -o Debug::NoLocking=1 dist-upgrade 2>/dev/null) || return 1
-    mkdir -p "${cache%/*}" || return 1
     printf '%s\n' "$out" | sed -n '/^Inst /p' > "$tmp" || return 1
-    mv -f "$tmp" "$cache"
+    chmod 644 "$tmp" && mv -f "$tmp" "$cache"
   }
-  if [ ! -e "$cache" ]; then refresh 2>/dev/null
-  elif [ -w "${cache%/*}" ] && [ -n "$(find "$cache" -mmin +60 2>/dev/null)" ]; then (refresh >/dev/null 2>&1 &); fi
+  cache=${MOTD_BANNER_CACHE:-/var/cache/motd-banner/updates}
+  if stale "$cache" && ! writable "$cache"; then
+    base=${XDG_CACHE_HOME:-${HOME:+$HOME/.cache}}
+    cache=${base:+$base/motd-banner/updates}
+    [ -n "$cache" ] && ! writable "$cache" && cache=""
+  fi
+  if [ -n "$cache" ] && stale "$cache"; then
+    if [ ! -e "$cache" ]; then refresh 2>/dev/null; else (refresh >/dev/null 2>&1 &); fi
+  fi
   if [ -r "$cache" ]; then
     total=$(grep -c '^Inst' "$cache")
     sec=$(grep -ci 'security' "$cache")
@@ -57,8 +65,11 @@ if command -v apt-get >/dev/null; then
 fi
 if [ -f /var/run/reboot-required ]; then reboot="${red}required${r}"; else reboot="${grn}no${r}"; fi
 
+host=$(hostname -s)
+title="${tt}$host${r}"
+if [ -n "$TENANT" ] && [ "$TENANT" != "$host" ]; then title="${tt}$TENANT${r}${d} · ${r}${hd}$host${r}"; fi
 info=(
-  "${tt}${TENANT:-$(hostname -s)}${r}${d} · ${r}${hd}$(hostname -s)${r}"
+  "$title"
   "${sub}${ROLE}${r}"
   ""
   "${a}${osi}${r} ${d}os${r}      ${tx}$os${r}"
@@ -79,6 +90,12 @@ logo=()
 [ -n "$LOGO" ] && [ -r "$D/$LOGO" ] && mapfile -t logo < "$D/$LOGO"
 logo=("${logo[@]%$'\r'}")  # tolerate CRLF logo files
 pad=$(printf '%*s' "$LOGO_COLS" '')
+# Pad every logo line to LOGO_COLS visible columns (colour codes take none) and stop its colour there
+for i in "${!logo[@]}"; do
+  w=$(printf '%s' "${logo[$i]}" | sed $'s/\e\\[[0-9;]*m//g' | LC_ALL=C.UTF-8 wc -L)
+  fill=$((LOGO_COLS - w)); [ "$fill" -lt 0 ] && fill=0
+  logo[i]+="$r${pad:0:fill}"
+done
 n=${#info[@]}; [ ${#logo[@]} -gt "$n" ] && n=${#logo[@]}
 # Centre the logo against the info column
 off=$(( (${#info[@]} - ${#logo[@]}) / 2 )); [ $off -lt 0 ] && off=0

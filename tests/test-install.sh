@@ -1,10 +1,12 @@
 #!/bin/bash
-# Installer test in a throwaway Ubuntu container. Needs Docker and network (apt and the Starship download).
+# Installer test in a throwaway container. Needs Docker and network (apt and the Starship download).
+# Usage: test-install.sh [image]   (Debian or Ubuntu, default ubuntu:24.04)
 set -euo pipefail
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
+image=${1:-ubuntu:24.04}
 
-docker run --rm -i -v "$repo:/src:ro" ubuntu:24.04 bash -s <<'CONTAINER'
+docker run --rm -i -v "$repo:/src:ro" "$image" bash -s <<'CONTAINER'
 set -euo pipefail
 
 fail() { echo "FAIL: $1" >&2; exit 1; }
@@ -28,8 +30,12 @@ conf_value() { (TENANT=""; ROLE=""; . "$conf"; printf '%s' "${!1}"); }
 checksum() { sha256sum "$rc" "$conf" 2>/dev/null; }
 
 # Things the installer has to switch off or only report
+mkdir -p /etc/update-motd.d
 printf '#!/bin/sh\necho hello\n' > /etc/update-motd.d/99-test
 chmod 755 /etc/update-motd.d/99-test
+printf '#!/bin/sh\necho target\n' > /tmp/motd-target
+chmod 755 /tmp/motd-target
+ln -s /tmp/motd-target /etc/update-motd.d/50-tool
 echo 'Static motd' > /etc/motd.real
 ln -sf motd.real /etc/motd
 echo '# eval "$(starship init bash)"' >> /root/.bashrc
@@ -52,6 +58,9 @@ has "$(/usr/local/bin/starship --version)" '1.28.1'
 [ -f /etc/starship.toml ] || fail "starship.toml missing"
 [ -f /var/cache/motd-banner/updates ] || fail "update cache not prefilled"
 [ ! -x /etc/update-motd.d/99-test ] || fail "update-motd.d script still executable"
+if [ -e /etc/update-motd.d/50-tool ] || [ -L /etc/update-motd.d/50-tool ]; then fail "motd link not removed"; fi
+[ -x /tmp/motd-target ] || fail "link target lost its execute bit"
+[ "$(/tmp/motd-target)" = target ] || fail "link target does not run"
 [ ! -s /etc/motd ] || fail "/etc/motd not emptied"
 [ "$(sha256sum /root/.bashrc)" = "$dotfile" ] || fail "root dotfile was edited"
 [ "$(stat -c %a /tmp/backup)" = 700 ] || fail "backup dir mode"
@@ -60,6 +69,24 @@ first=$(ls /tmp/backup/*.tar.gz)
 list=$(tar -tzf "$first")
 has "$list" 'etc/bash.bashrc'
 has "$list" 'etc/motd.real'
+has "$list" 'etc/update-motd.d/50-tool'
+has "$log" "Backup: $first"
+
+# An SSH login shell shows the banner once, and shells below it stay silent
+login=$(env -u MOTD_BANNER_SHOWN -u STARSHIP_CONFIG SSH_CONNECTION='192.0.2.1 50000 192.0.2.2 22' TERM=xterm-256color \
+  bash -c 'PS1="$ "; . /etc/bash.bashrc; . /etc/bash.bashrc
+    echo "shown=${MOTD_BANNER_SHOWN:-} config=${STARSHIP_CONFIG:-}"
+    bash -c "PS1=x; . /etc/bash.bashrc; echo nested-done"' 2>&1)
+has "$login" "$role"
+has "$login" 'shown=1 config=/etc/starship.toml'
+has "$login" 'nested-done'
+[ "$(grep -c 'kernel' <<<"$login")" = 1 ] || fail "banner not shown exactly once: $login"
+
+# A non-root login with a stale system cache refreshes its own copy
+useradd -m -d /tmp/tester-home tester
+touch -d '2 hours ago' /var/cache/motd-banner/updates
+runuser -u tester -- env -u XDG_CACHE_HOME HOME=/tmp/tester-home /usr/local/bin/motd-banner >/dev/null
+[ -f /tmp/tester-home/.cache/motd-banner/updates ] || fail "no per-user update cache"
 
 # Rerun with no variables keeps values and colour overrides
 echo 'TITLE="1;2;3"' >> "$conf"
@@ -113,6 +140,15 @@ grep -qxF 'TITLE="1;2;3"' "$conf" || fail "colour line lost"
 BACKUP_DIR=/tmp/backup5 bash /src/install.sh >/dev/null
 has "$(/usr/local/bin/motd-banner)" BBBBBBBB
 [ "$(grep -c '^ROLE=' "$conf")" = 1 ] || fail "duplicate ROLE lines"
+
+# A host.conf that would not parse after rewriting is left alone
+cp -p "$conf" /tmp/host.conf.good
+printf 'ROLE="two\nlines"\n' >> "$conf"
+before=$(checksum)
+if err=$(BACKUP_DIR=/tmp/backup6 bash /src/install.sh 2>&1 >/dev/null); then fail "expected host.conf failure"; fi
+has "$err" 'The new /etc/motd-banner/host.conf does not parse'
+[ "$(checksum)" = "$before" ] || fail "files changed after an unparsable host.conf"
+cp -p /tmp/host.conf.good "$conf"
 
 # Broken marker pairs abort without touching bash.bashrc
 cp -p "$rc" /tmp/bashrc.good

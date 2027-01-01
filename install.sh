@@ -26,7 +26,8 @@ trap cleanup EXIT
 [ "$(id -u)" -eq 0 ] || die "Run as root."
 command -v apt-get >/dev/null || die "Only Debian and Ubuntu are supported (apt-get not found)."
 [ -f "$BASHRC" ] || die "$BASHRC not found."
-for cmd in curl tar sha256sum sed awk install grep head tail mktemp readlink timeout hostname stat; do
+for cmd in curl tar sha256sum sed awk install grep head tail mktemp readlink timeout hostname stat \
+  ip free uptime df nproc cut paste uname find wc; do
   command -v "$cmd" >/dev/null || die "Required command not found: $cmd"
 done
 for f in "$SRC/motd-banner" "$SRC/starship.toml"; do
@@ -104,7 +105,7 @@ fi
 # 2. Download Starship first, so a network failure leaves the system unchanged
 work=$(mktemp -d)
 if [ -n "$need_starship" ]; then
-  curl -fsSL -o "$work/starship.tgz" \
+  curl -fsSL --connect-timeout 15 --retry 2 -o "$work/starship.tgz" \
     "https://github.com/starship/starship/releases/download/$STARSHIP_VERSION/starship-$arch-unknown-linux-musl.tar.gz"
   echo "$sha  $work/starship.tgz" | sha256sum -c --quiet || die "Starship checksum mismatch."
   tar -xzf "$work/starship.tgz" -C "$work" starship
@@ -116,7 +117,7 @@ for p in "$BASHRC" /etc/motd /etc/update-motd.d "$CONF_DIR" /etc/starship.toml /
   if [ -e "$p" ] || [ -L "$p" ]; then paths+=("${p#/}"); fi
 done
 # Edits, truncation and chmod follow symlinks, so keep the targets of linked files too
-for f in "$BASHRC" /etc/motd /etc/update-motd.d/*; do
+for f in "$BASHRC" /etc/motd; do
   if [ -L "$f" ] && [ -f "$f" ]; then target=$(readlink -f "$f"); paths+=("${target#/}"); fi
 done
 mkdir -p "$BACKUP_DIR"
@@ -127,6 +128,7 @@ if ! tar -czf "$archive" -C / "${paths[@]}"; then
   rm -f "$archive"
   die "Backup failed; nothing was changed."
 fi
+echo "Backup: $archive"
 
 # 4. Starship binary and shared config
 if [ -n "$need_starship" ]; then
@@ -188,6 +190,7 @@ conf_tmp=$(mktemp "$CONF.XXXXXX")
   printf 'LOGO="%s"\n' "$logo"
   printf 'LOGO_COLS=%d\n' "$cols"
 } > "$conf_tmp"
+bash -n "$conf_tmp" || die "The new $CONF does not parse; it was left unchanged."
 chmod 644 "$conf_tmp"
 mv -f "$conf_tmp" "$CONF"
 
@@ -198,8 +201,11 @@ for f in /root/.{bashrc,bash_profile,bash_login,profile} /home/*/.{bashrc,bash_p
 done
 
 # 8. The default motd scripts and /etc/motd would print under the banner on OpenSSH logins
+# Links are removed, not followed: chmod would change a target outside the directory
 for f in /etc/update-motd.d/*; do
-  if [ -x "$f" ]; then chmod -x "$f"; fi
+  if [ -L "$f" ]; then rm -f "$f"
+  elif [ -f "$f" ] && [ -x "$f" ]; then chmod -x "$f"
+  fi
 done
 if [ -s /etc/motd ]; then : > /etc/motd; fi
 

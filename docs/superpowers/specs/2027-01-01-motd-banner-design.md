@@ -83,7 +83,8 @@ colour overrides in `host.conf` are preserved.
 Behaviour:
 
 1. Requires root and Debian/Ubuntu (`apt-get`); checks `/etc/bash.bashrc` and required commands
-   (`curl`, `tar`, `sha256sum`, `sed`, `awk`, `install`) before changing anything.
+   (`curl`, `tar`, `sha256sum`, `sed`, `awk`, `install` and the tools the banner runs, such as `ip`,
+   `free` and `uptime`) before changing anything.
 2. Validates `LOGO` is readable and `LOGO_COLS` is a positive integer when `LOGO` is set; validates
    `LOGO_COLS` is numeric even without a logo.
 3. Builds an explicit list of existing files it will touch (`/etc/bash.bashrc`, `/etc/motd`,
@@ -100,7 +101,8 @@ Behaviour:
    `/etc/motd-banner/logo.ans` when provided. Existing `host.conf` values are preserved unless
    overridden; colour lines are kept.
 8. Reports user/root startup files that mention `starship` without modifying them.
-9. Disables other `/etc/update-motd.d` scripts and empties `/etc/motd`.
+9. Disables other `/etc/update-motd.d` scripts (symlinks are removed, their targets left alone) and
+   empties `/etc/motd`.
 10. Prefills the pending-updates cache so non-root logins see a real count, then prints a summary.
 
 ### Banner (`src/motd-banner`)
@@ -110,9 +112,11 @@ Behaviour:
   `SUBTLE`/`HEADING`/`TEXT` variables in `host.conf` override it.
 - Drops Proxmox-specific detection and tenant wording from the original script.
 - Uses `LC_ALL=C` for system commands whose output is parsed.
-- Apt pending-update counting is cached for an hour in `/var/cache/motd-banner/updates`. Shows
-  `unknown` when the cache is missing and cannot be filled; refresh failures never write an empty
-  success cache. Background refresh happens only when the cache is writable.
+- Apt pending-update counting is cached for an hour in `/var/cache/motd-banner/updates`. A user who
+  cannot write that directory reads it while it is fresh, then falls back to a per-user cache
+  (`${XDG_CACHE_HOME:-$HOME/.cache}/motd-banner/updates`). `apt-get` never runs unless the chosen cache
+  directory is writable. Shows `unknown` when no cache exists and none can be filled; refresh failures
+  never write an empty success cache. A stale cache is refreshed in the background.
 - Optional logo is centred against the info column and padded to `LOGO_COLS`.
 
 ### Starship config (`src/starship.toml`)

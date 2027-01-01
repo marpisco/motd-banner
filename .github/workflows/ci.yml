@@ -16,4 +16,5 @@ jobs:
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
       - run: shellcheck install.sh src/motd-banner tests/*.sh
       - run: bash tests/test-banner.sh
-      - run: bash tests/test-install.sh
+      - run: bash tests/test-install.sh ubuntu:24.04
+      - run: bash tests/test-install.sh debian:12

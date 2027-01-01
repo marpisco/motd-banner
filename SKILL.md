@@ -15,6 +15,7 @@ It changes system files: `/etc/bash.bashrc`, `/etc/motd`, `/etc/update-motd.d`, 
 - Debian or Ubuntu, with bash as the login shell.
 - Root, directly or through `sudo`.
 - `git` to clone, and `curl`, `tar`, `sha256sum`, `sed`, `awk` and `install`.
+- `ip` (`iproute2`), `free` and `uptime` (`procps`), which minimal images may lack.
 - Internet access to GitHub (repository and Starship download).
 - `x86_64` or `aarch64`.
 - A [Nerd Font](https://www.nerdfonts.com/) in the terminal that connects to the server.
@@ -43,6 +44,9 @@ sudo BACKUP_DIR=/root/backups bash install.sh
 | `LOGO_COLS` | existing value, else `0` | Logo width in columns. Required with `LOGO` |
 | `BACKUP_DIR` | `/var/backups/motd-banner` | Where the pre-change backup goes. An existing directory must have mode `700` |
 
+The installer prints the backup path, disables the regular `/etc/update-motd.d` scripts and removes symlinked
+ones (their targets are not changed). It exports `STARSHIP_CONFIG=/etc/starship.toml` for every user.
+
 On a re-run, only the variables you set replace the values in `/etc/motd-banner/host.conf`.
 Ask the user for `TENANT` and `ROLE` if they did not give them; do not invent them.
 
@@ -62,7 +66,7 @@ session open until this works.
 
 ## Restore from backup
 
-Each run writes an archive of the files it is about to change to `BACKUP_DIR`.
+Each run writes an archive of the files it is about to change to `BACKUP_DIR`. Old archives are not pruned.
 
 ```bash
 sudo ls -lt /var/backups/motd-banner
