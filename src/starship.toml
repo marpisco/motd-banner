@@ -1,0 +1,102 @@
+# Starship prompt, loaded from /etc/bash.bashrc. Needs a Nerd Font in the terminal.
+# Line 1: user@host  directory  git  languages  duration  exit code   Line 2: prompt character.
+add_newline = true
+palette = "default"
+format = """
+$os$username$hostname$directory$git_branch$git_state$git_status$docker_context$python$nodejs$golang$rust$java$cmd_duration$status$jobs
+$character"""
+
+[os]
+disabled = false
+style = "stack"
+format = "[$symbol]($style)"
+
+[os.symbols]
+Ubuntu = " "
+Debian = " "
+Linux = " "
+
+[username]
+show_always = true
+style_user = "bold accent"
+style_root = "bold danger"
+format = "[$user]($style)"
+
+[hostname]
+ssh_only = false
+style = "subtle"
+format = "[@$hostname]($style) "
+
+[directory]
+style = "bold stack"
+truncation_length = 4
+truncation_symbol = "…/"
+read_only = " 󰌾"
+format = "[$path]($style)[$read_only]($read_only_style) "
+
+[git_branch]
+symbol = " "
+style = "warn"
+format = "[$symbol$branch]($style) "
+
+[git_status]
+style = "warn"
+format = "([$all_status$ahead_behind]($style) )"
+
+[docker_context]
+symbol = " "
+style = "subtle"
+format = "[$symbol$context]($style) "
+
+[python]
+symbol = " "
+style = "subtle"
+format = "[$symbol$version]($style) "
+
+[nodejs]
+symbol = " "
+style = "subtle"
+format = "[$symbol$version]($style) "
+
+[golang]
+symbol = " "
+style = "subtle"
+format = "[$symbol$version]($style) "
+
+[rust]
+symbol = " "
+style = "subtle"
+format = "[$symbol$version]($style) "
+
+[java]
+symbol = " "
+style = "subtle"
+format = "[$symbol$version]($style) "
+
+[cmd_duration]
+min_time = 2000
+style = "warn"
+format = "[󱦟 $duration]($style) "
+
+[status]
+disabled = false
+symbol = "✘ "
+style = "danger"
+format = "[$symbol$status]($style) "
+
+[jobs]
+symbol = "✦ "
+style = "stack"
+
+[character]
+success_symbol = "[❯](bold accent)"
+error_symbol = "[❯](bold danger)"
+
+[palettes.default]
+accent = "#8ecae6"
+danger = "#ef6461"
+warn = "#e4b363"
+stack = "#b8c0ff"
+subtle = "#9ca3af"
+muted = "#6b7280"
+heading = "#f3f4f6"

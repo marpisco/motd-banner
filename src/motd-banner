@@ -1,0 +1,91 @@
+#!/bin/bash
+# Login banner: optional ANSI logo + machine info with Nerd Font icons. Run from /etc/bash.bashrc once per SSH/console login.
+# Per-host settings: /etc/motd-banner/host.conf (TENANT, ROLE, LOGO, LOGO_COLS and colour overrides).
+D=${MOTD_BANNER_DIR:-/etc/motd-banner}
+TENANT=""; ROLE=""; LOGO=""; LOGO_COLS=0
+TITLE="142;202;230"; ICON="142;202;230"; OK="74;222;128"; WARN="228;179;99"; DANGER="239;100;97"
+MUTED="107;114;128"; SUBTLE="156;163;175"; HEADING="243;244;246"; TEXT="209;213;219"
+# shellcheck source=/dev/null
+[ -r "$D/host.conf" ] && . "$D/host.conf"
+
+# Colours: defaults above, overridable from host.conf
+a=$'\e[38;2;'"$ICON"'m'; tt=$'\e[1;38;2;'"$TITLE"'m'; r=$'\e[0m'
+d=$'\e[38;2;'"$MUTED"'m'; sub=$'\e[38;2;'"$SUBTLE"'m'; hd=$'\e[1;38;2;'"$HEADING"'m'; tx=$'\e[38;2;'"$TEXT"'m'
+grn=$'\e[38;2;'"$OK"'m'; yel=$'\e[38;2;'"$WARN"'m'; red=$'\e[38;2;'"$DANGER"'m'
+
+# Only ID and PRETTY_NAME: sourcing os-release would overwrite our variables (Ubuntu sets LOGO=ubuntu-logo)
+# shellcheck source=/dev/null
+ID=$(. /etc/os-release 2>/dev/null; echo "$ID")
+# shellcheck source=/dev/null
+PRETTY_NAME=$(. /etc/os-release 2>/dev/null; echo "$PRETTY_NAME")
+case "$ID" in ubuntu) osi=" " ;; debian) osi=" " ;; *) osi=" " ;; esac
+os="${PRETTY_NAME:-Linux}"
+
+ips=$(LC_ALL=C ip -4 -o addr show scope global 2>/dev/null | awk '$2 !~ /^(docker|br-|veth|cni|flannel|tailscale|wt0|lxc|fwpr|fwln|fwbr|tap|kube|vxlan)/ {split($4,x,"/"); print x[1]}' | head -3 | paste -sd' ')
+vpn=""
+t=$(LC_ALL=C ip -4 -o addr show dev tailscale0 2>/dev/null | awk '{split($4,x,"/"); print x[1]}'); [ -n "$t" ] && vpn="tailnet $t"
+n=$(LC_ALL=C ip -4 -o addr show dev wt0 2>/dev/null | awk '{split($4,x,"/"); print x[1]}'); [ -n "$n" ] && vpn="${vpn:+$vpn  }netbird $n"
+
+up=$(LC_ALL=C uptime -p 2>/dev/null | sed 's/^up //')
+load=$(cut -d' ' -f1-3 /proc/loadavg); cores=$(nproc)
+mem=$(LC_ALL=C free -m | awk '/^Mem:/ {printf "%.1f / %.1f GiB  (%d%%)", $3/1024, $2/1024, $3*100/$2}')
+disk=$(LC_ALL=C df -hP / | awk 'NR==2 {printf "%s / %s  (%s)", $3, $2, $5}')
+
+upd=""
+if command -v apt-get >/dev/null; then
+  # Cached for an hour and refreshed in the background (apt takes up to a few seconds on busy hosts)
+  cache=${MOTD_BANNER_CACHE:-/var/cache/motd-banner/updates}
+  # The cache is only replaced when apt-get succeeds, so an empty file means up to date
+  refresh() {
+    local out tmp="$cache.$$.tmp"
+    out=$(LC_ALL=C timeout 20 apt-get -s -o Debug::NoLocking=1 dist-upgrade 2>/dev/null) || return 1
+    mkdir -p "${cache%/*}" || return 1
+    printf '%s\n' "$out" | sed -n '/^Inst /p' > "$tmp" || return 1
+    mv -f "$tmp" "$cache"
+  }
+  if [ ! -e "$cache" ]; then refresh 2>/dev/null
+  elif [ -w "${cache%/*}" ] && [ -n "$(find "$cache" -mmin +60 2>/dev/null)" ]; then (refresh >/dev/null 2>&1 &); fi
+  if [ -r "$cache" ]; then
+    total=$(grep -c '^Inst' "$cache")
+    sec=$(grep -ci 'security' "$cache")
+    if [ "$total" -eq 0 ]; then upd="${grn}up to date${r}"
+    elif [ "$sec" -gt 0 ]; then upd="${yel}$total pending${r}, ${red}$sec security${r}"
+    else upd="${yel}$total pending${r}"; fi
+  else
+    upd="${d}unknown${r}"
+  fi
+fi
+if [ -f /var/run/reboot-required ]; then reboot="${red}required${r}"; else reboot="${grn}no${r}"; fi
+
+info=(
+  "${tt}${TENANT:-$(hostname -s)}${r}${d} · ${r}${hd}$(hostname -s)${r}"
+  "${sub}${ROLE}${r}"
+  ""
+  "${a}${osi}${r} ${d}os${r}      ${tx}$os${r}"
+  "${a} ${r} ${d}kernel${r}  ${tx}$(uname -r)${r}"
+  "${a}󰩟 ${r} ${d}ip${r}      ${tx}${ips:-none}${r}"
+)
+[ -n "$vpn" ] && info+=("${a}󰖂 ${r} ${d}vpn${r}     $vpn")
+info+=(
+  "${a}󰔟 ${r} ${d}uptime${r}  ${tx}$up${r}"
+  "${a}󰓅 ${r} ${d}load${r}    ${tx}$load  ${d}($cores cores)${r}${r}"
+  "${a}󰍛 ${r} ${d}memory${r}  ${tx}$mem${r}"
+  "${a}󰋊 ${r} ${d}disk /${r}  ${tx}$disk${r}"
+)
+[ -n "$upd" ] && info+=("${a}󰏗 ${r} ${d}updates${r} $upd")
+info+=("${a}󰜉 ${r} ${d}reboot${r}  $reboot")
+
+logo=()
+[ -n "$LOGO" ] && [ -r "$D/$LOGO" ] && mapfile -t logo < "$D/$LOGO"
+logo=("${logo[@]%$'\r'}")  # tolerate CRLF logo files
+pad=$(printf '%*s' "$LOGO_COLS" '')
+n=${#info[@]}; [ ${#logo[@]} -gt $n ] && n=${#logo[@]}
+# Centre the logo against the info column
+off=$(( (${#info[@]} - ${#logo[@]}) / 2 )); [ $off -lt 0 ] && off=0
+echo
+for ((i = 0; i < n; i++)); do
+  j=$((i - off))
+  if [ $j -ge 0 ] && [ $j -lt ${#logo[@]} ]; then l="${logo[$j]}"; else l="$pad"; fi
+  if [ "$LOGO_COLS" -gt 0 ]; then printf '  %s   %s\n' "$l" "${info[$i]:-}"; else printf '  %s\n' "${info[$i]:-}"; fi
+done
+echo
